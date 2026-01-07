@@ -1,0 +1,243 @@
+#pragma once
+/**
+  * 文件名称: flash_partition.c
+  * 作者: 王洲洋
+  * 邮箱: Wzy503127902@163.com
+  * 创建日期: 2025-12-29
+  * 文件描述:此文件实现了从Flash固定地址动态加载分区表的功能，
+  *              包含CRC校验、版本验证和分区查找等核心功能。
+  *
+  * 版本号:	V1.0
+  * 修改历史:
+  * - 2025-12-29 王洲洋 初版
+  */
+#include "flash_partition.h"
+#include <string.h>
+
+/*********************************************************************
+* 模块内部变量定义
+**********************************************************************/
+
+
+/*********************************************************************
+* 内部函数声明
+**********************************************************************/
+
+static PartitionStatus_t validate_partition_table_content(const PartitionTable_t* table);
+static PartitionTable_t g_partition_table[PARAMETER_NVRAM_COUNT];
+
+/*********************************************************************
+ * CRC16 CCITT 算法实现
+ * 多项式：0x1021，初始值：0xFFFF
+ **********************************************************************/
+  /**
+   * @brief CRC-16 CCITT 校验值计算（直接计算法/逐位计算法）
+   * @param data 指向需要计算CRC的数据缓冲区的指针
+   * @param length 数据的长度（字节数）
+   * @return 计算得到的16位CRC校验值
+   * @note 多项式为 0x1021，初始值为 0xFFFF。
+   */
+uint16_t CRC16_CCITT_Calculate(const uint8_t* data, uint32_t length) {
+    if (data == NULL || length == 0) {
+        return 0xFFFF;
+    }
+
+    uint16_t crc = 0xFFFF;  // 初始化CRC寄存器
+    uint32_t i;
+    uint8_t j;
+
+    // 遍历每一个字节
+    for (i = 0; i < length; i++) {
+        // 将当前数据字节与CRC寄存器的高位字节进行异或
+        crc ^= ((uint16_t)data[i] << 8);
+
+        // 处理当前字节的8个位
+        for (j = 0; j < 8; j++) {
+            // 检查当前CRC寄存器的最高位（第15位）是否为1
+            if (crc & 0x8000) {
+                // 如果为1，则执行“移位和异或”操作
+                crc = (crc << 1) ^ 0x1021; // 与多项式异或
+            }
+            else {
+                // 如果为0，则仅执行移位操作
+                crc = crc << 1;
+            }
+            // 确保结果始终为16位（在某些编译器上左移可能不会自动截断高位）
+            crc &= 0xFFFF;
+        }
+    }
+    return crc;
+}
+
+/**
+ * @brief 验证数据的CRC16 CCITT校验和
+ * @param data 数据指针
+ * @param length 数据长度
+ * @param expected_crc 期望的CRC值
+ * @return bool true-校验成功，false-校验失败
+ */
+bool CRC16_CCITT_Verify(const uint8_t* data, uint32_t length, uint16_t expected_crc) {
+    uint16_t calculated_crc = CRC16_CCITT_Calculate(data, length);
+    return (calculated_crc == expected_crc);
+}
+
+/*********************************************************************
+ * 内部辅助函数实现
+ **********************************************************************/
+
+/**
+ * @brief 验证分区表内容的合理性
+ * @param table 要验证的分区表
+ * @return PartitionStatus_t 验证结果
+ */
+static PartitionStatus_t validate_partition_table_content(const PartitionTable_t* table) {
+    if (table == NULL) {
+        return PARTITION_ERROR_INVALID_PARAM;
+    }
+
+    /* 检查分区重叠和地址有效性 */
+    for (uint32_t i = 0; i < table->header.entry_count; i++) {
+        const PartitionEntry_t* entry1 = &table->entries[i];
+
+        if (entry1->size == 0 || entry1->name[0] == '\0') {
+            return PARTITION_ERROR_INVALID_PARAM;
+        }
+
+        for (uint32_t j = i + 1; j < table->header.entry_count; j++) {
+            const PartitionEntry_t* entry2 = &table->entries[j];
+            uint32_t entry1_end = entry1->start_addr + entry1->size;
+            uint32_t entry2_end = entry2->start_addr + entry2->size;
+
+            if (!(entry1_end <= entry2->start_addr || entry2_end <= entry1->start_addr)) {
+                return PARTITION_ERROR_INVALID_PARAM;
+            }
+        }
+    }
+    return PARTITION_SUCCESS;
+}
+
+
+
+/*********************************************************************
+ * 公共API函数实现
+ **********************************************************************/
+
+/**
+* @brief 获取分区数量
+* @return uint32_t 当前加载的分区数量
+*/
+uint32_t PartitionManager_GetCount(const PartitionTable_t* ctx) {
+    if (ctx == NULL) {
+        return 0;
+    }
+    return ctx->header.entry_count;
+}
+
+/**
+* @brief 通过分区名称查找分区
+* @param name 分区名称
+* @return const PartitionEntry_t* 分区信息指针，NULL表示未找到
+*/
+const PartitionEntry_t* PartitionManager_GetPartitionByName(const PartitionTable_t* ctx, const char* name) {
+    if (ctx == NULL || name == NULL) {
+        return NULL;
+    }
+
+    for (uint32_t i = 0; i < ctx->header.entry_count; i++) {
+        if (strcmp(ctx->entries[i].name, name) == 0) {
+            return &ctx->entries[i];
+        }
+    }
+    return NULL;
+}
+/**
+* @brief 通过地址查找所在分区
+* @param addr 要查找的地址
+* @return const PartitionEntry_t* 包含该地址的分区指针，NULL表示不在任何分区内
+*/
+const PartitionEntry_t* PartitionManager_GetPartitionByAddr(const PartitionTable_t* ctx, uint32_t addr) {
+    if (ctx == NULL) {
+        return NULL;
+    }
+
+    for (uint32_t i = 0; i < ctx->header.entry_count; i++) {
+        const PartitionEntry_t* entry = &ctx->entries[i];
+        if (addr >= entry->start_addr && addr < entry->start_addr + entry->size) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+/**
+* @brief 通过索引获取分区
+* @param index 分区索引（0 ~ count-1）
+* @return const PartitionEntry_t* 分区信息指针，NULL表示索引无效
+*/
+const PartitionEntry_t* PartitionManager_GetPartitionByIndex(const PartitionTable_t* ctx, uint32_t index) {
+    if (ctx == NULL || index >= ctx->header.entry_count) {
+        return NULL;
+    }
+    return &ctx->entries[index];
+}
+
+/**
+* @brief 验证分区表完整性
+* @return PartitionStatus_t 验证结果
+*/
+PartitionStatus_t PartitionManager_ValidateTable(const PartitionTable_t* ctx) {
+    if (ctx == NULL) {
+        return PARTITION_ERROR_NOT_INITIALIZED;
+    }
+
+    uint32_t calc_size = sizeof(PartitionTableHeader_t) +
+        (ctx->header.entry_count * sizeof(PartitionEntry_t));
+
+    if (!CRC16_CCITT_Verify((const uint8_t*)&ctx, calc_size,
+        ctx->header.crc)) {
+        return PARTITION_ERROR_CRC;
+    }
+
+    //CRC验证后再进行合法性验证
+    return validate_partition_table_content(ctx);
+}
+
+/**
+ * @brief 安全地将数据拷贝到分区表条目（要求数据大小为PartitionTable_t的整数倍）
+ * @param index 目标条目索引
+ * @param source_data 源数据指针（任意类型）
+ * @param data_size 要拷贝的数据总字节数
+ * @return PartitionStatus_t 操作结果状态码
+ *
+ * @note 此函数会强制验证数据大小是否为PartitionTable_t的整数倍，否则拒绝操作。
+ *       用于从外部接口（如通信协议、文件解析）接收数据并写入分区表的场景，确保数据块完整性。
+ */
+PartitionStatus_t PartitionTable_CopyToEntry(uint32_t index,
+    const void* source_data,
+    size_t data_size) {
+    // 1. 基础参数校验
+    if (index >= PARAMETER_NVRAM_COUNT) {
+        return PARTITION_ERROR_INVALID_PARAM; 
+    }
+
+    if (source_data == NULL) {
+        return PARTITION_ERROR_INVALID_PARAM;
+    }
+
+    // 检查数据大小是否为结构体的整数倍
+    size_t table_size = sizeof(PartitionTable_t);
+    if (data_size == 0 || (data_size % table_size) != 0) {
+        return PARTITION_ERROR_INVALID_SIZE;
+    }
+
+    // 计算需要拷贝的完整结构体个数
+    size_t table_count = data_size / table_size;
+
+    // 检查目标空间是否足够
+    if ((index + table_count) > PARAMETER_NVRAM_COUNT) {
+        return PARTITION_ERROR_TABLE_FULL;
+    }
+
+    memcpy(&g_partition_table[index], source_data, data_size);
+
+    return PARTITION_SUCCESS;
+}

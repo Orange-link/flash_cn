@@ -6,7 +6,7 @@ This is an embedded C library for flash memory management on ARM Cortex-M microc
 **Key Components:**
 - `flash_exapi.h/c`: Multi-device flash operation management - users register hardware-specific operations (erase/write/read) via `FlashEx_Operations_t`
 - `flash_partition.h/c`: Partition table management with CRC16 CCITT validation, magic number verification (0x55AA5A5A), and version control
-- `flash_advance.h/c`: High-level initialization supporting different boot modes (BOOT_MODE_ARG for user-provided tables, BOOT_MODE_RECOVERY for flash-stored tables)
+- `flash_cn.h/c`: High-level initialization supporting different boot modes (BOOT_MODE_ARG for user-provided tables, BOOT_MODE_RECOVERY for flash-stored tables)
 
 ## Coding Patterns
 
@@ -16,7 +16,7 @@ Always use the registration pattern for hardware operations:
 FlashEx_Operations_t ops = {
     .ID = device_id,
     .Erase = MyHardware_Erase,  // Required
-    .Write = MyHardware_Write,  // Required  
+    .Write = MyHardware_Write,  // Required
     .Read = MyHardware_Read,    // Required
     .GetTick = MyHardware_GetTick,  // Required
     .Init = MyHardware_Init,
@@ -55,7 +55,7 @@ if (param == NULL || size == 0) {
 ## Configuration
 Key constants in `flash_config.h`:
 - `MAX_PARTITION_COUNT = 16`
-- `PARTITION_NAME_MAX_LEN = 16` 
+- `PARTITION_NAME_MAX_LEN = 16`
 - `PARAMETER_NVRAM_COUNT = 3` (max registered devices)
 - `PARTITION_TABLE_MAGIC = 0x55AA5A5A`
 
@@ -69,5 +69,5 @@ Key constants in `flash_config.h`:
 - **ARG Mode**: `Flash_Init_Advanced(const PartitionTable_t* user_tables, uint32_t count)` - loads from user-provided array
 - **RECOVERY Mode**: `Flash_Init_Advanced(void)` - loads from fixed flash address with validation
 
-Reference: `flash_advance.h` for mode-specific initialization functions.</content>
+Reference: `flash_cn.h` for mode-specific initialization functions.</content>
 <parameter name="filePath">d:\workcode\flash\falsh\.github\copilot-instructions.md

@@ -1,17 +1,20 @@
 #pragma once
 /**
- * 文件名称: flashconfig.h
- * 作者: 王洲洋
- * 邮箱: Wzy503127902@163.com
- * 创建日期: 2025-12-29
- * 文件描述: flash库区块裁剪，在这里可以通过宏定义管控，选择需要的功能
- * 版本号:	V1.0
+ * @file flash_config.h
+ * @brief Flash库配置头文件
+ * @author 王洲洋
+ * @email Wzy503127902@163.com
+ * @version V1.0
+ * @date 2025-12-29
+ *
+ * @details Flash库区块裁剪配置，通过宏定义管控选择需要的功能。
+ *
  * 修改历史:
- * - 2025-12-29 王洲洋 初版
+ * - 2025-12-29 王洲洋 初版创建
  */
 
-#ifndef FLASHCONFIG_H
-#define FLASHCONFIG_H
+#ifndef FLASH_CONFIG_H
+#define FLASH_CONFIG_H
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -52,6 +55,26 @@
 #define CRC_LEVEL1	(0x01U)    
 //#define CRC_LEVEL2	(0x02U)  
 
+/* 启用磨损均衡功能
+* 磨损均衡可以延长flash寿命，通过均匀分布擦写操作
+* 启用后会增加内存使用和计算开销
+*/
+//#define ENABLE_WEAR_LEVELING
+
+/* 磨损均衡级别配置
+* WEAR_LEVELING_LEVEL_LIGHT: 轻量化模式，只提供简单的轮询分配
+* WEAR_LEVELING_LEVEL_FULL:  全面管理模式，跟踪擦除计数和坏块
+*/
+#ifdef ENABLE_WEAR_LEVELING
+#define WEAR_LEVELING_LEVEL_LIGHT    (1U)  // 轻量化模式
+#define WEAR_LEVELING_LEVEL_FULL     (2U)  // 全面管理模式
+
+// 默认使用全面管理模式
+#ifndef WEAR_LEVELING_LEVEL
+#define WEAR_LEVELING_LEVEL          WEAR_LEVELING_LEVEL_FULL
+#endif
+#endif
+
 /* 启动模式定义 多开会也只会执行一个，BOOT_MODE_ARG优先级最高，按顺序依次降低*/
 /* 由用户传入合法结构体启动*/
 #define BOOT_MODE_ARG              (0x01U)
@@ -66,8 +89,8 @@
 #endif
 
 
-/*********************************************************************
-* 性能优化配置
-**********************************************************************/
+/* ============================================================================
+ * 性能优化配置
+ * ============================================================================ */
 
-#endif 
+#endif /* FLASH_CONFIG_H */ 

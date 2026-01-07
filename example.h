@@ -1,19 +1,21 @@
 #pragma once
 /**
- * 文件名称: flash_advance.h
- * 作者: 王洲洋
- * 邮箱: Wzy503127902@163.com
- * 创建日期: 2025-12-29
- * 文件描述:falsh库的数据结构定义及函数声明
- * 版本号:	V1.0
+ * @file example.h
+ * @brief Flash库示例头文件
+ * @author 王洲洋
+ * @email Wzy503127902@163.com
+ * @version V1.0
+ * @date 2025-12-29
+ *
+ * @details Flash库的示例和测试相关定义。
+ *
  * 修改历史:
- * - 2025-12-29 王洲洋 初版
+ * - 2025-12-29 王洲洋 初版创建
  */
+
 #ifndef EXAMPLE_H
 #define EXAMPLE_H
 
-#include "flash_comprehensive_nano.h"
+#include "flash_cn.h"
 
-
-
-#endif
+#endif /* EXAMPLE_H */

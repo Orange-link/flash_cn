@@ -1,42 +1,52 @@
-#pragma once
 /**
-  * 文件名称: flash_partition.c
-  * 作者: 王洲洋
-  * 邮箱: Wzy503127902@163.com
-  * 创建日期: 2025-12-29
-  * 文件描述:此文件实现了从Flash固定地址动态加载分区表的功能，
-  *              包含CRC校验、版本验证和分区查找等核心功能。
-  *
-  * 版本号:	V1.0
-  * 修改历史:
-  * - 2025-12-29 王洲洋 初版
-  */
+ * @file flash_partition.c
+ * @brief Flash分区表管理实现
+ * @author 王洲洋
+ * @email Wzy503127902@163.com
+ * @version V1.0
+ * @date 2025-12-29
+ *
+ * @details 此文件实现了从Flash固定地址动态加载分区表的功能，
+ *          包含CRC校验、版本验证和分区查找等核心功能。
+ *
+ * 修改历史:
+ * - 2025-12-29 王洲洋 初版创建
+ */
+
 #include "flash_partition.h"
 #include <string.h>
 
-/*********************************************************************
-* 模块内部变量定义
-**********************************************************************/
+/* ============================================================================
+ * 全局变量定义
+ * ============================================================================ */
 
-
-/*********************************************************************
-* 内部函数声明
-**********************************************************************/
-
-static PartitionStatus_t validate_partition_table_content(const PartitionTable_t* table);
+/**
+ * @brief 全局分区表数组
+ */
 static PartitionTable_t g_partition_table[PARAMETER_NVRAM_COUNT];
 
-/*********************************************************************
+/* ============================================================================
+ * 内部函数声明
+ * ============================================================================ */
+
+/**
+ * @brief 验证分区表内容
+ * @param[in] table 分区表指针
+ * @return PartitionStatus_t 验证结果
+ */
+static PartitionStatus_t validate_partition_table_content(const PartitionTable_t* table);
+
+/* ============================================================================
  * CRC16 CCITT 算法实现
- * 多项式：0x1021，初始值：0xFFFF
- **********************************************************************/
-  /**
-   * @brief CRC-16 CCITT 校验值计算（直接计算法/逐位计算法）
-   * @param data 指向需要计算CRC的数据缓冲区的指针
-   * @param length 数据的长度（字节数）
-   * @return 计算得到的16位CRC校验值
-   * @note 多项式为 0x1021，初始值为 0xFFFF。
-   */
+ * ============================================================================ */
+
+/**
+ * @brief CRC16 CCITT 校验值计算
+ * @param[in] data 指向需要计算CRC的数据缓冲区的指针
+ * @param[in] length 数据的长度（字节数）
+ * @return uint16_t 计算得到的16位CRC校验值
+ * @note 多项式：0x1021，初始值：0xFFFF
+ */
 uint16_t CRC16_CCITT_Calculate(const uint8_t* data, uint32_t length) {
     if (data == NULL || length == 0) {
         return 0xFFFF;
@@ -71,9 +81,9 @@ uint16_t CRC16_CCITT_Calculate(const uint8_t* data, uint32_t length) {
 
 /**
  * @brief 验证数据的CRC16 CCITT校验和
- * @param data 数据指针
- * @param length 数据长度
- * @param expected_crc 期望的CRC值
+ * @param[in] data 数据指针
+ * @param[in] length 数据长度
+ * @param[in] expected_crc 期望的CRC值
  * @return bool true-校验成功，false-校验失败
  */
 bool CRC16_CCITT_Verify(const uint8_t* data, uint32_t length, uint16_t expected_crc) {
@@ -81,13 +91,59 @@ bool CRC16_CCITT_Verify(const uint8_t* data, uint32_t length, uint16_t expected_
     return (calculated_crc == expected_crc);
 }
 
-/*********************************************************************
+/**
+ * @brief 计算数据的CRC32校验值
+ * @param[in] data 数据指针
+ * @param[in] length 数据长度（字节数）
+ * @return uint32_t CRC32校验值
+ * @note 多项式：0x04C11DB7，初始值：0xFFFFFFFF
+ */
+uint32_t CRC32_Calculate(const uint8_t* data, uint32_t length) {
+    if (data == NULL || length == 0) {
+        return 0xFFFFFFFF;
+    }
+
+    uint32_t crc = 0xFFFFFFFF;  // 初始化CRC寄存器
+    uint32_t i;
+    uint8_t j;
+
+    // 遍历每一个字节
+    for (i = 0; i < length; i++) {
+        crc ^= ((uint32_t)data[i] << 24);  // 将数据字节移到最高位
+
+        // 处理当前字节的8个位
+        for (j = 0; j < 8; j++) {
+            if (crc & 0x80000000) {  // 检查最高位
+                crc = (crc << 1) ^ 0x04C11DB7;  // 左移并异或多项式
+            } else {
+                crc = crc << 1;  // 仅左移
+            }
+            crc &= 0xFFFFFFFF;  // 确保32位
+        }
+    }
+
+    return crc;
+}
+
+/**
+ * @brief 验证数据的CRC32校验和
+ * @param[in] data 数据指针
+ * @param[in] length 数据长度
+ * @param[in] expected_crc 期望的CRC值
+ * @return bool true-校验成功，false-校验失败
+ */
+bool CRC32_Verify(const uint8_t* data, uint32_t length, uint32_t expected_crc) {
+    uint32_t calculated_crc = CRC32_Calculate(data, length);
+    return (calculated_crc == expected_crc);
+}
+
+/* ============================================================================
  * 内部辅助函数实现
- **********************************************************************/
+ * ============================================================================ */
 
 /**
  * @brief 验证分区表内容的合理性
- * @param table 要验证的分区表
+ * @param[in] table 要验证的分区表
  * @return PartitionStatus_t 验证结果
  */
 static PartitionStatus_t validate_partition_table_content(const PartitionTable_t* table) {
@@ -118,14 +174,15 @@ static PartitionStatus_t validate_partition_table_content(const PartitionTable_t
 
 
 
-/*********************************************************************
+/* ============================================================================
  * 公共API函数实现
- **********************************************************************/
+ * ============================================================================ */
 
 /**
-* @brief 获取分区数量
-* @return uint32_t 当前加载的分区数量
-*/
+ * @brief 获取分区数量
+ * @param[in] ctx 分区表上下文指针
+ * @return uint32_t 当前加载的分区数量
+ */
 uint32_t PartitionManager_GetCount(const PartitionTable_t* ctx) {
     if (ctx == NULL) {
         return 0;
@@ -134,10 +191,11 @@ uint32_t PartitionManager_GetCount(const PartitionTable_t* ctx) {
 }
 
 /**
-* @brief 通过分区名称查找分区
-* @param name 分区名称
-* @return const PartitionEntry_t* 分区信息指针，NULL表示未找到
-*/
+ * @brief 通过分区名称查找分区
+ * @param[in] ctx 分区表上下文指针
+ * @param[in] name 分区名称
+ * @return const PartitionEntry_t* 分区信息指针，NULL表示未找到
+ */
 const PartitionEntry_t* PartitionManager_GetPartitionByName(const PartitionTable_t* ctx, const char* name) {
     if (ctx == NULL || name == NULL) {
         return NULL;
@@ -151,10 +209,11 @@ const PartitionEntry_t* PartitionManager_GetPartitionByName(const PartitionTable
     return NULL;
 }
 /**
-* @brief 通过地址查找所在分区
-* @param addr 要查找的地址
-* @return const PartitionEntry_t* 包含该地址的分区指针，NULL表示不在任何分区内
-*/
+ * @brief 通过地址查找所在分区
+ * @param[in] ctx 分区表上下文指针
+ * @param[in] addr 要查找的地址
+ * @return const PartitionEntry_t* 包含该地址的分区指针，NULL表示不在任何分区内
+ */
 const PartitionEntry_t* PartitionManager_GetPartitionByAddr(const PartitionTable_t* ctx, uint32_t addr) {
     if (ctx == NULL) {
         return NULL;
@@ -168,11 +227,13 @@ const PartitionEntry_t* PartitionManager_GetPartitionByAddr(const PartitionTable
     }
     return NULL;
 }
+
 /**
-* @brief 通过索引获取分区
-* @param index 分区索引（0 ~ count-1）
-* @return const PartitionEntry_t* 分区信息指针，NULL表示索引无效
-*/
+ * @brief 通过索引获取分区
+ * @param[in] ctx 分区表上下文指针
+ * @param[in] index 分区索引（0 ~ count-1）
+ * @return const PartitionEntry_t* 分区信息指针，NULL表示索引无效
+ */
 const PartitionEntry_t* PartitionManager_GetPartitionByIndex(const PartitionTable_t* ctx, uint32_t index) {
     if (ctx == NULL || index >= ctx->header.entry_count) {
         return NULL;
@@ -181,15 +242,16 @@ const PartitionEntry_t* PartitionManager_GetPartitionByIndex(const PartitionTabl
 }
 
 /**
-* @brief 验证分区表完整性
-* @return PartitionStatus_t 验证结果
-*/
+ * @brief 验证分区表完整性
+ * @param[in] ctx 分区表上下文指针
+ * @return PartitionStatus_t 验证结果
+ */
 PartitionStatus_t PartitionManager_ValidateTable(const PartitionTable_t* ctx) {
     if (ctx == NULL) {
         return PARTITION_ERROR_NOT_INITIALIZED;
     }
 
-    uint32_t calc_size = sizeof(PartitionTableHeader_t) +
+    uint32_t calc_size = sizeof(PartitionTableHeader_t) - sizeof(uint16_t) +  /* 排除CRC字段 */
         (ctx->header.entry_count * sizeof(PartitionEntry_t));
 
     if (!CRC16_CCITT_Verify((const uint8_t*)&ctx, calc_size,
@@ -203,9 +265,9 @@ PartitionStatus_t PartitionManager_ValidateTable(const PartitionTable_t* ctx) {
 
 /**
  * @brief 安全地将数据拷贝到分区表条目（要求数据大小为PartitionTable_t的整数倍）
- * @param index 目标条目索引
- * @param source_data 源数据指针（任意类型）
- * @param data_size 要拷贝的数据总字节数
+ * @param[in] index 目标条目索引
+ * @param[in] source_data 源数据指针（任意类型）
+ * @param[in] data_size 要拷贝的数据总字节数
  * @return PartitionStatus_t 操作结果状态码
  *
  * @note 此函数会强制验证数据大小是否为PartitionTable_t的整数倍，否则拒绝操作。
@@ -216,7 +278,7 @@ PartitionStatus_t PartitionTable_CopyToEntry(uint32_t index,
     size_t data_size) {
     // 1. 基础参数校验
     if (index >= PARAMETER_NVRAM_COUNT) {
-        return PARTITION_ERROR_INVALID_PARAM; 
+        return PARTITION_ERROR_INVALID_PARAM;
     }
 
     if (source_data == NULL) {

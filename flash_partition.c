@@ -303,3 +303,67 @@ PartitionStatus_t PartitionTable_CopyToEntry(uint32_t index,
 
     return PARTITION_SUCCESS;
 }
+
+/**
+ * @brief 根据设备ID查找已加载的分区表
+ */
+const PartitionTable_t* PartitionManager_GetTableByDeviceId(uint32_t device_id)
+{
+    for (uint32_t i = 0; i < PARAMETER_NVRAM_COUNT; i++) {
+        /* 跳过未初始化或魔数不匹配的表 */
+        if (g_partition_table[i].header.magic != PARTITION_TABLE_MAGIC) {
+            continue;
+        }
+
+        if (g_partition_table[i].header.device_id == device_id) {
+            if (PartitionManager_ValidateTable(&g_partition_table[i]) == PARTITION_SUCCESS) {
+                return &g_partition_table[i];
+            }
+        }
+    }
+
+    return NULL;
+}
+
+
+/**
+ * @brief 获取指定设备的存储器类型
+ */
+StorageType_t Flash_GetStorageType(uint8_t device_id)
+{
+    if (device_id >= PARAMETER_NVRAM_COUNT) {
+        return STORAGE_TYPE_MAX;
+    }
+
+    const PartitionTable_t* table = PartitionManager_GetTableByDeviceId(device_id);
+    if (table == NULL) {
+        return STORAGE_TYPE_MAX;
+    }
+
+    switch (table->header.storage_type) {
+    case 0:
+        return STORAGE_TYPE_FLASH;
+    case 1:
+        return STORAGE_TYPE_EEPROM;
+    case 2:
+        return STORAGE_TYPE_FRAM;
+    default:
+        return STORAGE_TYPE_MAX;
+    }
+}
+/**
+ * @brief 获取指定设备的扇区大小
+ */
+uint32_t Flash_GetSectorSize(uint8_t device_id)
+{
+    if (device_id >= PARAMETER_NVRAM_COUNT) {
+        return 0;
+    }
+
+    const PartitionTable_t* table = PartitionManager_GetTableByDeviceId(device_id);
+    if (table == NULL) {
+        return 0;
+    }
+
+    return table->header.sector_size;
+}

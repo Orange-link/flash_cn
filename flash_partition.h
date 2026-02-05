@@ -103,6 +103,15 @@ typedef enum {
 } PartitionStatus_t;
 
 /* ============================================================================
+ * 存储介质类型枚举（全局可用）
+ * ============================================================================ */
+typedef enum {
+	STORAGE_TYPE_FLASH = 0,    /**< FLASH存储：写入前需要擦除 */
+	STORAGE_TYPE_EEPROM,       /**< EEPROM存储：可直接写入 */
+	STORAGE_TYPE_FRAM,         /**< FRAM存储：可直接写入，无限擦写次数 */
+	STORAGE_TYPE_MAX
+} StorageType_t;
+/* ============================================================================
  * 数据结构定义
  * ============================================================================ */
 
@@ -115,6 +124,7 @@ typedef struct {
     uint32_t start_addr;                 /**< 起始地址 */
     uint32_t size;                       /**< 分区大小（字节） */
     PartitionAttr attributes;            /**< 分区属性（位掩码） */
+    uint32_t max_erase_count;          /**< 分区最大擦除次数（0表示不限制） */
     ChecksumType_t data_checksum_type;   /**< 分区内数据的校验类型 */
     uint32_t data_checksum_range;        /**< 分区内数据的校验范围 */
 } PartitionEntry_t;
@@ -130,6 +140,7 @@ typedef struct {
     uint32_t end_addr;                   /**< 存储区结束地址 */
     uint32_t sector_size;                /**< 单个扇区大小（字节） */
     uint32_t storage_type;               /**< 存储器类型：0-FLASH, 1-EEPROM, 2-FRAM */
+    uint32_t device_id;                  /**< 设备ID，用于与硬件操作绑定（FlashEx_Operations_t.ID） */
     uint16_t crc;                        /**< 整个分区表的CRC16 CCITT校验值 */
 } PartitionTableHeader_t;
 
@@ -224,15 +235,36 @@ const PartitionEntry_t* PartitionManager_GetPartitionByIndex(const PartitionTabl
 PartitionStatus_t PartitionManager_ValidateTable(const PartitionTable_t* ctx);
 
 /**
- * @brief 校验分区内存储的数据
- * @param[in] entry 分区条目指针
- * @param[in] data 分区内数据的指针
- * @param[in] data_size 数据大小
- * @param[in] expected_checksum 期望的校验和
- * @return PartitionStatus_t 校验结果
+ * @brief 根据设备ID查找已加载的分区表
+ * @param[in] device_id 设备ID（与 FlashEx_Operations_t.ID 对应）
+ * @return const PartitionTable_t* 找到返回指针，未找到返回 NULL
  */
-PartitionStatus_t PartitionManager_ValidatePartitionData(const PartitionEntry_t* entry,
-    const uint8_t* data, uint32_t data_size, uint32_t expected_checksum);
+const PartitionTable_t* PartitionManager_GetTableByDeviceId(uint32_t device_id);
+
+/**
+ * @brief 获取指定设备的存储器类型（从分区表头读取）
+ * @param[in] device_id 设备ID
+ * @return StorageType_t 存储类型，失败返回 STORAGE_TYPE_MAX
+ */
+StorageType_t Flash_GetStorageType(uint8_t device_id);
+
+/**
+ * @brief 获取指定设备的扇区大小（从分区表头读取）
+ * @param[in] device_id 设备ID
+ * @return uint32_t 扇区大小，失败返回0
+ */
+uint32_t Flash_GetSectorSize(uint8_t device_id);
+
+///**
+// * @brief 校验分区内存储的数据
+// * @param[in] entry 分区条目指针
+// * @param[in] data 分区内数据的指针
+// * @param[in] data_size 数据大小
+// * @param[in] expected_checksum 期望的校验和
+// * @return PartitionStatus_t 校验结果
+// */
+//PartitionStatus_t PartitionManager_ValidatePartitionData(const PartitionEntry_t* entry,
+//    const uint8_t* data, uint32_t data_size, uint32_t expected_checksum);
 
 /**
  * @brief 安全地将数据拷贝到分区表条目（要求数据大小为PartitionTable_t的整数倍）

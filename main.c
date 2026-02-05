@@ -202,6 +202,7 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
             .end_addr = 0x080FFFFF,
             .sector_size = 4096,        // FLASH扇区大小
             .storage_type = 0,          // FLASH类型
+            .device_id = 0,             // 对应 FlashEx_Operations_t.ID
             .crc = 0                    // 待计算
         },
         .entries = {
@@ -235,6 +236,7 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
             .end_addr = 0x0810FFFF,
             .sector_size = 4096,        // EEPROM扇区大小（如果有的话）
             .storage_type = 1,          // EEPROM类型
+            .device_id = 1,             // 对应 FlashEx_Operations_t.ID
             .crc = 0                    // 待计算
         },
         .entries = {
@@ -260,7 +262,7 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
     }
  };
 
- void main(void) {
+void main(void) {
     // 定义所有Flash设备操作结构体数组
     FlashEx_Operations_t flash_operations[] = {
         // 注册 Flash 设备 0
@@ -291,11 +293,34 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
         }
     };
 
+    //初始化一个flash磨损结构体
+    WearLevelingConfig_t wearleveling_config[] =
+    {
+        //磨损方案一
+        {
+            .block_size = 4096,
+            .erase_counts = 10,
+            .ID = 0,
+            .max_erase_count = 100,
+            .start_address = 0x08400000,
+            .total_blocks = 20
+        },
+        //磨损方案二
+        {
+            .block_size = 8192,
+            .erase_counts = 5,
+            .ID = 1,
+            .max_erase_count = 50,
+            .start_address = 0x08000000,
+            .total_blocks = 10
+        }
+    };
+
     // 注册所有Flash设备
-    Flash_AutoInit(flash_operations, sizeof(flash_operations) / sizeof(FlashEx_Operations_t));
+    FlashCN_OpInit(flash_operations, sizeof(flash_operations) / sizeof(FlashEx_Operations_t));
 
     // 存储区信息初始化
-    Flash_Init_Advanced(g_partition_tables, PARAMETER_NVRAM_COUNT);
+    FlashCN_Init(g_partition_tables, PARAMETER_NVRAM_COUNT);
 
     // 测试用例：演示不同存储类型的写入特性
     uint8_t write_data[100];
@@ -317,11 +342,12 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
 
     // 验证FLASH设备数据
     FlashCN_ReadData(0, 0, read_data, 100);
-    // 验证读取的数据是否正确
 
     // 验证EEPROM设备数据
     FlashCN_ReadData(1, 0, read_data, 100);
-    // 验证读取的数据是否正确
+
+    //初始化磨损方案
+    WearLeveling_Init(wearleveling_config);
  }
 #elif defined(BOOT_MODE_RECOVERY)
 

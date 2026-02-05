@@ -10,11 +10,11 @@
  *
  * 修改历史:
  * - 2026-01-07 王洲洋 初版创建
+ * - 2026-01-09 添加最大擦除次数限制功能，优化整体结构
  */
+#include "flash_wear_leveling.h"
 
 #ifdef ENABLE_WEAR_LEVELING
-
-#include "flash_wear_leveling.h"
 #include "flash_exapi.h"
 #include <stdlib.h>
 #include <string.h>
@@ -23,46 +23,22 @@
  * 全局变量定义
  * ============================================================================ */
 
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
- * @brief 磨损均衡块信息数组
+ * @brief 磨损均衡配置数组，记录磨损均衡的配置方案信息
  */
-static WearLevelingBlockInfo_t* g_wear_leveling_blocks[PARAMETER_NVRAM_COUNT] = {NULL};
-#endif
-
-/**
- * @brief 磨损均衡配置数组
- */
-static WearLevelingConfig_t g_wear_leveling_configs[PARAMETER_NVRAM_COUNT];
+static WearLevelingConfig_t g_wear_leveling_configs[WEAR_LEVELING_COUNT];
 
 /**
  * @brief 磨损均衡初始化状态数组
  */
-static bool g_wear_leveling_initialized[PARAMETER_NVRAM_COUNT] = {false};
+static bool g_wear_leveling_initialized[WEAR_LEVELING_COUNT] = {false};
 
 #if WEAR_LEVELING_LEVEL == WEAR_LEVELING_LEVEL_LIGHT
 /**
- * @brief 当前块索引数组（轻量化模式）
+ * @brief 当前块索引数组，轻量化模式下用于标记下一个写入块的位置
  */
-static uint32_t g_current_block_index[PARAMETER_NVRAM_COUNT] = {0};
+static uint32_t g_current_block_index[WEAR_LEVELING_COUNT] = {0};
 #endif
-
-/**
- * @brief 磨损均衡状态存储结构体
- */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
-typedef struct {
-    uint32_t magic;                      /**< 魔术数 */
-    uint32_t version;                    /**< 版本号 */
-    uint32_t total_blocks;               /**< 总块数 */
-    uint32_t bad_block_count;            /**< 坏块数量 */
-    uint32_t erase_data_size;            /**< 擦除数据大小 */
-    // 后面跟着擦除计数数据和坏块位图
-} WearLevelingStateHeader_t;
-
-#define WEAR_LEVELING_STATE_MAGIC     0x574C5354U  /**< "WLST" */
-#define WEAR_LEVELING_STATE_VERSION   0x00010000U
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /* ============================================================================
  * 静态函数声明
@@ -84,24 +60,21 @@ static bool WearLeveling_ValidateConfig(uint8_t device_id, const WearLevelingCon
  */
 static uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index);
 
+#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
  * @brief 找到擦除计数最少的块
  * @param device_id 设备ID
  * @param required_blocks 需要的块数
  * @return uint32_t 选中的块索引，失败返回UINT32_MAX
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static uint32_t WearLeveling_FindLeastWornBlock(uint8_t device_id, uint32_t required_blocks);
-#endif
 
 /**
  * @brief 计算保存状态所需的空间大小
  * @param device_id 设备ID
  * @return uint32_t 所需空间大小（字节）
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static uint32_t WearLeveling_CalculateStateSize(uint8_t device_id);
-#endif
 
 /**
  * @brief 打包状态数据到缓冲区
@@ -110,9 +83,7 @@ static uint32_t WearLeveling_CalculateStateSize(uint8_t device_id);
  * @param buffer_size 缓冲区大小
  * @return bool true-成功，false-失败
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static bool WearLeveling_PackState(uint8_t device_id, uint8_t* buffer, uint32_t buffer_size);
-#endif
 
 /**
  * @brief 从缓冲区解包状态数据
@@ -121,9 +92,8 @@ static bool WearLeveling_PackState(uint8_t device_id, uint8_t* buffer, uint32_t 
  * @param buffer_size 缓冲区大小
  * @return bool true-成功，false-失败
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static bool WearLeveling_UnpackState(uint8_t device_id, const uint8_t* buffer, uint32_t buffer_size);
-#endif
+#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /*********************************************************************
  * 函数实现
@@ -132,78 +102,82 @@ static bool WearLeveling_UnpackState(uint8_t device_id, const uint8_t* buffer, u
 /**
  * @brief 初始化磨损均衡模块
  */
-WearLevelingStatus_t WearLeveling_Init(uint8_t device_id, const WearLevelingConfig_t* config)
+WearLevelingStatus_t WearLeveling_Init(const WearLevelingConfig_t* config)
 {
-    if (device_id >= PARAMETER_NVRAM_COUNT) {
-        return WEAR_LEVELING_ERROR_INVALID_PARAM;
-    }
-
+    //判断是否为空结构体
     if (config == NULL) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    if (!WearLeveling_ValidateConfig(device_id, config)) {
+    //判断解决方案是否有效
+    if (config->ID >= WEAR_LEVELING_COUNT) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    if (g_wear_leveling_initialized[device_id]) {
-        WearLeveling_Deinit(device_id);
+    //判断参数合法性
+    if (!WearLeveling_ValidateConfig(config->ID, config)) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+    
+    //如果已初始化，先反初始化
+    if (g_wear_leveling_initialized[config->ID]) {
+        WearLeveling_Deinit(config->ID);
     }
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
     // 分配内存存储块信息
-    g_wear_leveling_blocks[device_id] = (WearLevelingBlockInfo_t*)malloc(
+    g_wear_leveling_blocks[config->ID] = (WearLevelingBlockInfo_t*)malloc(
         config->total_blocks * sizeof(WearLevelingBlockInfo_t));
-    if (g_wear_leveling_blocks[device_id] == NULL) {
+    if (g_wear_leveling_blocks[config->ID] == NULL) {
         return WEAR_LEVELING_ERROR_OUT_OF_MEMORY;
     }
 
     // 初始化块信息
-    memset(g_wear_leveling_blocks[device_id], 0, config->total_blocks * sizeof(WearLevelingBlockInfo_t));
+    memset(g_wear_leveling_blocks[config->ID], 0, config->total_blocks * sizeof(WearLevelingBlockInfo_t));
 #endif
 
     // 复制配置
-    memcpy(&g_wear_leveling_configs[device_id], config, sizeof(WearLevelingConfig_t));
+    memcpy(&g_wear_leveling_configs[config->ID], config, sizeof(WearLevelingConfig_t));
 
-    g_wear_leveling_initialized[device_id] = true;
+    g_wear_leveling_initialized[config->ID] = true;
     return WEAR_LEVELING_SUCCESS;
 }
 
 /**
  * @brief 反初始化磨损均衡模块
  */
-WearLevelingStatus_t WearLeveling_Deinit(uint8_t device_id)
+WearLevelingStatus_t WearLeveling_Deinit(uint8_t id)
 {
-    if (device_id >= PARAMETER_NVRAM_COUNT) {
+    if (id >= WEAR_LEVELING_COUNT) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    if (!g_wear_leveling_initialized[device_id]) {
+    if (!g_wear_leveling_initialized[id]) {
         return WEAR_LEVELING_ERROR_NOT_INITIALIZED;
     }
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
-    if (g_wear_leveling_blocks[device_id] != NULL) {
-        free(g_wear_leveling_blocks[device_id]);
-        g_wear_leveling_blocks[device_id] = NULL;
+    if (g_wear_leveling_blocks[id] != NULL) {
+        free(g_wear_leveling_blocks[id]);
+        g_wear_leveling_blocks[id] = NULL;
     }
 #endif
 
-    memset(&g_wear_leveling_configs[device_id], 0, sizeof(WearLevelingConfig_t));
-    g_wear_leveling_initialized[device_id] = false;
+    memset(&g_wear_leveling_configs[id], 0, sizeof(WearLevelingConfig_t));
+    g_wear_leveling_initialized[id] = false;
     return WEAR_LEVELING_SUCCESS;
 }
 
 /**
  * @brief 选择最适合写入的块
  */
-WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t device_id, uint32_t required_size, uint32_t* selected_block)
+WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t id, uint32_t required_size, uint32_t* selected_block)
 {
-    if (device_id >= PARAMETER_NVRAM_COUNT) {
+    if (id >= PARAMETER_NVRAM_COUNT) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    if (!g_wear_leveling_initialized[device_id]) {
+    if (!g_wear_leveling_initialized[id]) {
         return WEAR_LEVELING_ERROR_NOT_INITIALIZED;
     }
 
@@ -212,20 +186,20 @@ WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t device_id, uint32_t requir
     }
 
     // 计算需要的块数
-    uint32_t required_blocks = (required_size + g_wear_leveling_configs[device_id].block_size - 1) /
-                              g_wear_leveling_configs[device_id].block_size;
+    uint32_t required_blocks = (required_size + g_wear_leveling_configs[id].block_size - 1) /
+                              g_wear_leveling_configs[id].block_size;
 
-    if (required_blocks > g_wear_leveling_configs[device_id].total_blocks) {
+    if (required_blocks > g_wear_leveling_configs[id].total_blocks) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
-    *selected_block = WearLeveling_FindLeastWornBlock(device_id, required_blocks);
+    *selected_block = WearLeveling_FindLeastWornBlock(id, required_blocks);
 #else
     // 轻量化模式：简单的轮询分配
-    *selected_block = g_current_block_index[device_id];
-    g_current_block_index[device_id] = (g_current_block_index[device_id] + required_blocks) %
-                                      g_wear_leveling_configs[device_id].total_blocks;
+    *selected_block = g_current_block_index[id];
+    g_current_block_index[id] = (g_current_block_index[id] + required_blocks) %
+                                      g_wear_leveling_configs[id].total_blocks;
 #endif
 
     if (*selected_block == 0xFFFFFFFFU) {
@@ -235,10 +209,10 @@ WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t device_id, uint32_t requir
     return WEAR_LEVELING_SUCCESS;
 }
 
+#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
  * @brief 更新块的擦除计数
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_UpdateEraseCount(uint8_t device_id, uint32_t block_index)
 {
     if (device_id >= PARAMETER_NVRAM_COUNT) {
@@ -253,21 +227,20 @@ WearLevelingStatus_t WearLeveling_UpdateEraseCount(uint8_t device_id, uint32_t b
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    if (g_wear_leveling_blocks[device_id][block_index].erase_count >= WEAR_LEVELING_MAX_ERASE_COUNT) {
+    uint32_t max_allowed = g_wear_leveling_configs[device_id].max_erase_count;
+    if (max_allowed != 0 && g_wear_leveling_blocks[device_id][block_index].erase_count >= max_allowed) {
         return WEAR_LEVELING_ERROR_MAX_ERASE_EXCEEDED;
     }
 
     g_wear_leveling_blocks[device_id][block_index].erase_count++;
-    g_wear_leveling_blocks[device_id][block_index].last_access = 0; // TODO: 获取当前时间戳
+    g_wear_leveling_blocks[device_id][block_index].last_access = 0;
 
     return WEAR_LEVELING_SUCCESS;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 获取块的擦除计数
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_GetEraseCount(uint8_t device_id, uint32_t block_index, uint32_t* erase_count)
 {
     if (device_id >= PARAMETER_NVRAM_COUNT) {
@@ -285,12 +258,10 @@ WearLevelingStatus_t WearLeveling_GetEraseCount(uint8_t device_id, uint32_t bloc
     *erase_count = g_wear_leveling_blocks[device_id][block_index].erase_count;
     return WEAR_LEVELING_SUCCESS;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 标记块为坏块
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_MarkBadBlock(uint8_t device_id, uint32_t block_index)
 {
     if (device_id >= PARAMETER_NVRAM_COUNT) {
@@ -308,12 +279,10 @@ WearLevelingStatus_t WearLeveling_MarkBadBlock(uint8_t device_id, uint32_t block
     g_wear_leveling_blocks[device_id][block_index].is_bad = true;
     return WEAR_LEVELING_SUCCESS;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 检查块是否为坏块
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_IsBadBlock(uint8_t device_id, uint32_t block_index, bool* is_bad)
 {
     if (device_id >= PARAMETER_NVRAM_COUNT) {
@@ -331,12 +300,10 @@ WearLevelingStatus_t WearLeveling_IsBadBlock(uint8_t device_id, uint32_t block_i
     *is_bad = g_wear_leveling_blocks[device_id][block_index].is_bad;
     return WEAR_LEVELING_SUCCESS;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 获取磨损均衡统计信息
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_GetStats(uint8_t device_id, uint32_t* total_blocks, uint32_t* bad_blocks,
                                            uint32_t* avg_erase_count, uint32_t* max_erase_count)
 {
@@ -379,12 +346,10 @@ WearLevelingStatus_t WearLeveling_GetStats(uint8_t device_id, uint32_t* total_bl
 
     return WEAR_LEVELING_SUCCESS;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 保存磨损均衡状态到flash
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_SaveState(uint8_t device_id, uint32_t storage_addr)
 {
     if (device_id >= PARAMETER_NVRAM_COUNT) {
@@ -410,17 +375,15 @@ WearLevelingStatus_t WearLeveling_SaveState(uint8_t device_id, uint32_t storage_
     free(buffer);
 
     if (flash_status != FLASH_COMPLETE) {
-        return WEAR_LEVELING_ERROR_INVALID_PARAM; // 可以根据需要映射flash错误
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
     return WEAR_LEVELING_SUCCESS;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 从flash加载磨损均衡状态
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 WearLevelingStatus_t WearLeveling_LoadState(uint8_t device_id, uint32_t storage_addr)
 {
     if (device_id >= PARAMETER_NVRAM_COUNT) {
@@ -476,17 +439,10 @@ WearLevelingStatus_t WearLeveling_LoadState(uint8_t device_id, uint32_t storage_
  */
 static bool WearLeveling_ValidateConfig(uint8_t device_id, const WearLevelingConfig_t* config)
 {
-    if (config->block_size == 0 ||
-        config->total_blocks == 0 ||
-        config->total_blocks > WEAR_LEVELING_MAX_BLOCKS) {
+    //大小检验
+    if (config->block_size == 0 || config->total_blocks == 0) {
         return false;
     }
-
-    // 检查设备是否已注册
-    if (!FlashEx_IsDeviceRegistered(device_id)) {
-        return false;
-    }
-
     return true;
 }
 
@@ -498,17 +454,15 @@ static uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_i
     return g_wear_leveling_configs[device_id].start_address + block_index * g_wear_leveling_configs[device_id].block_size;
 }
 
+#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
  * @brief 找到擦除计数最少的块
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static uint32_t WearLeveling_FindLeastWornBlock(uint8_t device_id, uint32_t required_blocks)
 {
     uint32_t min_erase_count = 0xFFFFFFFFU;
     uint32_t selected_block = 0xFFFFFFFFU;
 
-    // 简单算法：找到擦除计数最少的连续块
-    // 这里简化处理，假设required_blocks=1
     for (uint32_t i = 0; i < g_wear_leveling_configs[device_id].total_blocks; i++) {
         if (!g_wear_leveling_blocks[device_id][i].is_bad &&
             g_wear_leveling_blocks[device_id][i].erase_count < min_erase_count) {
@@ -519,12 +473,10 @@ static uint32_t WearLeveling_FindLeastWornBlock(uint8_t device_id, uint32_t requ
 
     return selected_block;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 计算保存状态所需的空间大小
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static uint32_t WearLeveling_CalculateStateSize(uint8_t device_id)
 {
     uint32_t total_blocks = g_wear_leveling_configs[device_id].total_blocks;
@@ -533,12 +485,10 @@ static uint32_t WearLeveling_CalculateStateSize(uint8_t device_id)
 
     return sizeof(WearLevelingStateHeader_t) + erase_data_size + bad_block_bitmap_size;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 打包状态数据到缓冲区
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static bool WearLeveling_PackState(uint8_t device_id, uint8_t* buffer, uint32_t buffer_size)
 {
     uint32_t total_blocks = g_wear_leveling_configs[device_id].total_blocks;
@@ -571,12 +521,10 @@ static bool WearLeveling_PackState(uint8_t device_id, uint8_t* buffer, uint32_t 
 
     return true;
 }
-#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
  * @brief 从缓冲区解包状态数据
  */
-#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 static bool WearLeveling_UnpackState(uint8_t device_id, const uint8_t* buffer, uint32_t buffer_size)
 {
     const WearLevelingStateHeader_t* header = (const WearLevelingStateHeader_t*)buffer;

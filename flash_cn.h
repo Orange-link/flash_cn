@@ -26,6 +26,7 @@
 #include "flash_config.h"
 #include "flash_exapi.h"
 #include "flash_partition.h"
+#include "flash_wear_leveling.h"
 
 /* ============================================================================
  * 数据结构定义
@@ -51,16 +52,6 @@ typedef enum {
     FLASH_INIT_ERROR_NO_VALID_TABLE /**< 没有有效的分区表 */
 } Flash_InitResult_t;
 
-/**
- * @brief 存储介质类型枚举
- */
-typedef enum {
-    STORAGE_TYPE_FLASH = 0,    /**< FLASH存储：写入前需要擦除 */
-    STORAGE_TYPE_EEPROM,       /**< EEPROM存储：可直接写入 */
-    STORAGE_TYPE_FRAM,         /**< FRAM存储：可直接写入，无限擦写次数 */
-    STORAGE_TYPE_MAX
-} StorageType_t;
-
 /* ============================================================================
  * 函数声明
  * ============================================================================ */
@@ -73,7 +64,7 @@ typedef enum {
  * @param[in] table_count 分区表数量
  * @return Flash_InitResult_t 初始化结果
  */
-Flash_InitResult_t Flash_Init_Advanced(const PartitionTable_t* user_tables,
+Flash_InitResult_t FlashCN_Init(const PartitionTable_t* user_tables,
     uint32_t table_count);
 
 #elif defined(BOOT_MODE_RECOVERY)
@@ -81,7 +72,7 @@ Flash_InitResult_t Flash_Init_Advanced(const PartitionTable_t* user_tables,
  * @brief RECOVERY模式初始化：从Flash固定地址读取分区表
  * @return Flash_InitResult_t 初始化结果
  */
-Flash_InitResult_t Flash_Init_Advanced(void);
+Flash_InitResult_t FlashCN_Init(void);
 #endif
 
 /**
@@ -96,7 +87,7 @@ const Flash_InitStatus_t* Flash_GetInitStatus(void);
  * @param[in] op_count 操作结构体数量
  * @return Flash_InitResult_t 初始化结果
  */
-Flash_InitResult_t Flash_AutoInit(const FlashEx_Operations_t* operations, uint32_t op_count);
+Flash_InitResult_t FlashCN_OpInit(const FlashEx_Operations_t* operations, uint32_t op_count);
 
 /**
  * @brief 注册单个Flash操作函数
@@ -104,20 +95,6 @@ Flash_InitResult_t Flash_AutoInit(const FlashEx_Operations_t* operations, uint32
  * @return Flash_InitResult_t 初始化结果
  */
 Flash_InitResult_t Flash_RegisterFlashOperations(const FlashEx_Operations_t* ops);
-
-/**
- * @brief 获取指定设备的存储器类型
- * @param[in] device_id 设备ID
- * @return StorageType_t 存储器类型，失败返回STORAGE_TYPE_MAX
- */
-StorageType_t Flash_GetStorageType(uint8_t device_id);
-
-/**
- * @brief 获取指定设备的扇区大小
- * @param[in] device_id 设备ID
- * @return uint32_t 扇区大小，失败返回0
- */
-uint32_t Flash_GetSectorSize(uint8_t device_id);
 
 /**
  * @brief 高级数据写入函数（自动从分区表获取存储类型）
@@ -138,5 +115,13 @@ FLASH_Status FlashCN_WriteData(uint8_t device_id, uint32_t addr,
  * @return FLASH_Status 操作结果
  */
 FLASH_Status FlashCN_EraseData(uint8_t device_id, uint32_t addr, uint32_t size);
+
+/**
+ * @brief 高级数据擦除函数（自动从分区表获取存储类型）
+ * @param[in] config 要初始化的磨损均衡配置数组指针
+ * @param[in] wl_count 配置数量
+ * @return FLASH_Status 操作结果
+ */
+FLASH_Status FlashCN_WlInit(const WearLevelingConfig_t* config, uint32_t wl_count);
 
 #endif 

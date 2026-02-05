@@ -59,7 +59,7 @@
 * 磨损均衡可以延长flash寿命，通过均匀分布擦写操作
 * 启用后会增加内存使用和计算开销
 */
-//#define ENABLE_WEAR_LEVELING
+#define ENABLE_WEAR_LEVELING
 
 /* 磨损均衡级别配置
 * WEAR_LEVELING_LEVEL_LIGHT: 轻量化模式，只提供简单的轮询分配
@@ -69,9 +69,11 @@
 #define WEAR_LEVELING_LEVEL_LIGHT    (1U)  // 轻量化模式
 #define WEAR_LEVELING_LEVEL_FULL     (2U)  // 全面管理模式
 
-// 默认使用全面管理模式
+#define WEAR_LEVELING_COUNT    5  // 可以配置的磨损均衡方案最大数量
+
+// 默认使用轻量化管理模式
 #ifndef WEAR_LEVELING_LEVEL
-#define WEAR_LEVELING_LEVEL          WEAR_LEVELING_LEVEL_FULL
+#define WEAR_LEVELING_LEVEL          WEAR_LEVELING_LEVEL_LIGHT
 #endif
 #endif
 

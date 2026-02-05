@@ -16,30 +16,13 @@
 #ifndef FLASH_WEAR_LEVELING_H
 #define FLASH_WEAR_LEVELING_H
 
+#include "flash_config.h"
+
 #ifdef ENABLE_WEAR_LEVELING
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "flash_config.h"
 
-/* ============================================================================
- * 宏定义
- * ============================================================================ */
-
-/**
- * @brief 磨损均衡块大小 (字节)
- */
-#define WEAR_LEVELING_BLOCK_SIZE     4096U
-
-/**
- * @brief 最大支持的块数量
- */
-#define WEAR_LEVELING_MAX_BLOCKS     1024U
-
-/**
- * @brief 最大擦除计数阈值
- */
-#define WEAR_LEVELING_MAX_ERASE_COUNT 100000U
 
 /* ============================================================================
  * 数据类型定义
@@ -59,7 +42,7 @@ typedef enum {
 } WearLevelingStatus_t;
 
 /**
- * @brief 块信息结构体
+ * @brief 块信息结构体 轻量化模式下只会记录，全面管理模式下需要再在写入WearLevelingStateHeader_t后写入内存记录
  */
 typedef struct {
     uint32_t erase_count;    /**< 擦除计数 */
@@ -68,42 +51,58 @@ typedef struct {
 } WearLevelingBlockInfo_t;
 
 /**
- * @brief 磨损均衡配置结构体
+ * @brief 磨损均衡配置结构体 初始化信息
  */
 typedef struct {
+    uint8_t ID;                /**< 方案ID号 */
     uint32_t block_size;        /**< 块大小 */
     uint32_t total_blocks;      /**< 总块数 */
     uint32_t start_address;     /**< 起始地址 */
-    // 注意：device_id不再需要作为配置参数，在函数调用时指定
+    uint32_t max_erase_count;   /**< 单块允许的最大擦除次数（0 表示不限制）,在轻量化管理下，该参数无意义 */
+    uint32_t* erase_counts;  // 指向存储擦除次数的数组
 } WearLevelingConfig_t;
+
+#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
+/**
+ * @brief 磨损均衡状态存储结构体，在全面管理模式下需要写入扇区，描述了整个磨损均衡区域的情况
+ */
+typedef struct {
+    uint32_t magic;                      /**< 魔术数 */
+    uint32_t version;                    /**< 版本号 */
+    uint32_t total_blocks;               /**< 总块数 */
+    uint32_t bad_block_count;            /**< 坏块数量 */
+    uint32_t erase_data_size;            /**< 擦除数据大小 */
+} WearLevelingStateHeader_t;
+
+#define WEAR_LEVELING_STATE_MAGIC     0x574C5354U  /**< "WLST" */
+#define WEAR_LEVELING_STATE_VERSION   0x00010000U
+#endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /* ============================================================================
  * 函数声明
  * ============================================================================ */
 
 /**
- * @brief 初始化磨损均衡模块
- * @param[in] device_id 设备ID
+ * @brief 初始化磨损均衡模块，面向用户的注册函数，用户可以用这个函数指定自己的磨损均衡方案
  * @param[in] config 配置参数
  * @return WearLevelingStatus_t 初始化结果
  */
-WearLevelingStatus_t WearLeveling_Init(uint8_t device_id, const WearLevelingConfig_t* config);
+WearLevelingStatus_t WearLeveling_Init(const WearLevelingConfig_t* config);
 
 /**
  * @brief 反初始化磨损均衡模块
- * @param[in] device_id 设备ID
+ * @param[in] id 用户已经安装的磨损均衡方案编号
  * @return WearLevelingStatus_t 反初始化结果
  */
-WearLevelingStatus_t WearLeveling_Deinit(uint8_t device_id);
+WearLevelingStatus_t WearLeveling_Deinit(uint8_t id);
 
 /**
  * @brief 选择最适合写入的块（基于磨损均衡算法）
- * @param[in] device_id 设备ID
  * @param[in] required_size 需要的空间大小
  * @param[out] selected_block 输出参数，选中的块索引
  * @return WearLevelingStatus_t 选择结果
  */
-WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t device_id, uint32_t required_size, uint32_t* selected_block);
+WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t id, uint32_t required_size, uint32_t* selected_block);
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
@@ -172,38 +171,6 @@ WearLevelingStatus_t WearLeveling_LoadState(uint8_t device_id, uint32_t storage_
 /**
  * @brief 使用示例：
  *
- * // 在flash_config.h中配置磨损均衡级别：
- * // #define WEAR_LEVELING_LEVEL WEAR_LEVELING_LEVEL_LIGHT  // 轻量化模式
- * // #define WEAR_LEVELING_LEVEL WEAR_LEVELING_LEVEL_FULL   // 全面管理模式
- *
- * // 初始化磨损均衡
- * WearLevelingConfig_t config = {
- *     .block_size = 4096,
- *     .total_blocks = 256,
- *     .start_address = 0x08000000
- * };
- * WearLeveling_Init(0, &config);
- *
- * // 选择块进行写入（所有级别都支持）
- * uint32_t selected_block;
- * WearLeveling_SelectBlock(0, 1024, &selected_block);
- *
- * // 轻量化模式：只提供基本的块分配
- * // 全面管理模式：提供完整的磨损均衡功能
- * #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
- * // 更新擦除计数
- * WearLeveling_UpdateEraseCount(0, selected_block);
- *
- * // 保存状态到flash
- * WearLeveling_SaveState(0, 0x08080000);
- *
- * // 从flash加载状态
- * WearLeveling_LoadState(0, 0x08080000);
- *
- * // 获取统计信息
- * uint32_t total, bad, avg, max;
- * WearLeveling_GetStats(0, &total, &bad, &avg, &max);
- * #endif
  */
 
 #endif /* ENABLE_WEAR_LEVELING */

@@ -98,7 +98,7 @@ typedef void (*FlashEx_LogOutputFunc_t)(uint8_t level, const char* message, void
  * @brief Flash操作集结构体
  */
 typedef struct {
-    uint8_t ID;                           /**< 设备ID */
+    uint8_t ID;                           /**< 设备ID 用于内部注册的位置和与存储结构体的内联标识 */
     FlashEx_InitFunc_t Init;              /**< 初始化函数 */
     FlashEx_DeinitFunc_t Deinit;          /**< 反初始化函数 */
     FlashEx_EraseFunc_t Erase;            /**< 擦除函数 */
@@ -163,5 +163,6 @@ FLASH_Status FlashEx_WriteDevice(uint8_t id, uint32_t addr, const void* data, ui
  * @return FLASH_Status 操作结果
  */
 FLASH_Status FlashEx_ReadDevice(uint8_t id, uint32_t addr, void* buffer, uint32_t size);
+
 
 #endif /* FLASH_EXAPI_H */

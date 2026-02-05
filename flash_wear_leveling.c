@@ -449,9 +449,11 @@ static bool WearLeveling_ValidateConfig(uint8_t device_id, const WearLevelingCon
 /**
  * @brief 计算块索引对应的地址
  */
-uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index)
+uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t required_size, uint32_t *block_index)
 {
-    return g_wear_leveling_configs[device_id].start_address + block_index * g_wear_leveling_configs[device_id].block_size;
+    WearLeveling_SelectBlock(device_id, required_size, block_index);
+    *block_index =  g_wear_leveling_configs[device_id].start_address + *block_index * g_wear_leveling_configs[device_id].block_size;
+    return WEAR_LEVELING_SUCCESS;
 }
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL

@@ -361,8 +361,7 @@ void main(void) {
 
     for (uint8_t i = 0; i < 100; i++) {
         uint32_t addr;
-        WearLeveling_SelectBlock(0, sizeof(write_data), &addr);
-        addr = WearLeveling_GetBlockAddress(0, addr);
+        WearLeveling_GetBlockAddress(0, 100, &addr);
         FlashCN_EraseData(0, addr, 4096);  // ²Á³ýÒ»¸öÉÈÇø
         FlashCN_WriteData(0, addr, write_data, 100);
     }

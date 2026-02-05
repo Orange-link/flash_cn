@@ -102,7 +102,7 @@ WearLevelingStatus_t WearLeveling_Deinit(uint8_t id);
  * @param block_index 块索引
  * @return uint32_t 块起始地址
  */
-uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index);
+uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t required_size, uint32_t *block_index);
 
 /**
  * @brief 选择最适合写入的块（基于磨损均衡算法）

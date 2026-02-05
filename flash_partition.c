@@ -15,6 +15,7 @@
 
 #include "flash_partition.h"
 #include <string.h>
+#include <stddef.h>
 
 /* ============================================================================
  * 全局变量定义
@@ -251,15 +252,31 @@ PartitionStatus_t PartitionManager_ValidateTable(const PartitionTable_t* ctx) {
         return PARTITION_ERROR_NOT_INITIALIZED;
     }
 
-    uint32_t calc_size = sizeof(PartitionTableHeader_t) - sizeof(uint16_t) +  /* 排除CRC字段 */
-        (ctx->header.entry_count * sizeof(PartitionEntry_t));
+    /* 验证魔数 */
+    if (ctx->header.magic != PARTITION_TABLE_MAGIC) {
+        return PARTITION_ERROR_MAGIC;
+    }
 
-    if (!CRC16_CCITT_Verify((const uint8_t*)&ctx, calc_size,
-        ctx->header.crc)) {
+    /* 校验表头（只对表头字段计算CRC，不包含entries） */
+    uint32_t header_size = (uint32_t)offsetof(PartitionTableHeader_t, crc);
+    if (!CRC16_CCITT_Verify((const uint8_t*)&ctx->header, header_size, ctx->header.crc)) {
         return PARTITION_ERROR_CRC;
     }
 
-    //CRC验证后再进行合法性验证
+    /*  对每个分区条目单独校验其 CRC（条目内 crc 字段除外） */
+    if (ctx->header.entry_count > MAX_PARTITION_COUNT) {
+        return PARTITION_ERROR_INVALID_PARAM;
+    }
+
+    for (uint32_t i = 0; i < ctx->header.entry_count; i++) {
+        const PartitionEntry_t* entry = &ctx->entries[i];
+        uint32_t entry_size = (uint32_t)offsetof(PartitionEntry_t, crc);
+        if (!CRC16_CCITT_Verify((const uint8_t*)entry, entry_size, entry->crc)) {
+            return PARTITION_ERROR_CRC;
+        }
+    }
+
+    /* CRC 验证后再进行内容合法性验证（重叠、地址范围等） */
     return validate_partition_table_content(ctx);
 }
 
@@ -276,7 +293,7 @@ PartitionStatus_t PartitionManager_ValidateTable(const PartitionTable_t* ctx) {
 PartitionStatus_t PartitionTable_CopyToEntry(uint32_t index,
     const void* source_data,
     size_t data_size) {
-    // 1. 基础参数校验
+    // 基础参数校验
     if (index >= PARAMETER_NVRAM_COUNT) {
         return PARTITION_ERROR_INVALID_PARAM;
     }

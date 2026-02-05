@@ -7,10 +7,11 @@
  * @date 2026-01-07
  *
  * @details Flash磨损均衡模块实现，提供均匀分布擦写操作以延长Flash寿命。
- *
+ * 
  * 修改历史:
  * - 2026-01-07 王洲洋 初版创建
  * - 2026-01-09 添加最大擦除次数限制功能，优化整体结构
+ * - 2026-02-05 增加地址获取函数
  */
 #include "flash_wear_leveling.h"
 
@@ -51,14 +52,6 @@ static uint32_t g_current_block_index[WEAR_LEVELING_COUNT] = {0};
  * @return bool true-有效，false-无效
  */
 static bool WearLeveling_ValidateConfig(uint8_t device_id, const WearLevelingConfig_t* config);
-
-/**
- * @brief 计算块索引对应的地址
- * @param device_id 设备ID
- * @param block_index 块索引
- * @return uint32_t 块起始地址
- */
-static uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index);
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
@@ -209,6 +202,13 @@ WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t id, uint32_t required_size
     return WEAR_LEVELING_SUCCESS;
 }
 
+/**
+ * @brief 选择最适合写入的地址
+ */
+WearLevelingStatus_t WearLeveling_SelectAddr(uint8_t id, uint32_t required_size, uint32_t* addr)
+{
+
+}
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
  * @brief 更新块的擦除计数
@@ -449,7 +449,7 @@ static bool WearLeveling_ValidateConfig(uint8_t device_id, const WearLevelingCon
 /**
  * @brief 计算块索引对应的地址
  */
-static uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index)
+uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index)
 {
     return g_wear_leveling_configs[device_id].start_address + block_index * g_wear_leveling_configs[device_id].block_size;
 }

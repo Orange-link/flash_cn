@@ -127,6 +127,7 @@ typedef struct {
     uint32_t max_erase_count;          /**< 分区最大擦除次数（0表示不限制） */
     ChecksumType_t data_checksum_type;   /**< 分区内数据的校验类型 */
     uint32_t data_checksum_range;        /**< 分区内数据的校验范围 */
+    uint16_t crc;                        /**< 分区表头的CRC16 CCITT校验值 */
 } PartitionEntry_t;
 
 /**
@@ -141,7 +142,7 @@ typedef struct {
     uint32_t sector_size;                /**< 单个扇区大小（字节） */
     uint32_t storage_type;               /**< 存储器类型：0-FLASH, 1-EEPROM, 2-FRAM */
     uint32_t device_id;                  /**< 设备ID，用于与硬件操作绑定（FlashEx_Operations_t.ID） */
-    uint16_t crc;                        /**< 整个分区表的CRC16 CCITT校验值 */
+    uint16_t crc;                        /**< 分区表头的CRC16 CCITT校验值 */
 } PartitionTableHeader_t;
 
 /**

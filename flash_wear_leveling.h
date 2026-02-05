@@ -97,12 +97,28 @@ WearLevelingStatus_t WearLeveling_Init(const WearLevelingConfig_t* config);
 WearLevelingStatus_t WearLeveling_Deinit(uint8_t id);
 
 /**
+ * @brief 计算块索引对应的地址
+ * @param device_id 设备ID
+ * @param block_index 块索引
+ * @return uint32_t 块起始地址
+ */
+uint32_t WearLeveling_GetBlockAddress(uint8_t device_id, uint32_t block_index);
+
+/**
  * @brief 选择最适合写入的块（基于磨损均衡算法）
  * @param[in] required_size 需要的空间大小
  * @param[out] selected_block 输出参数，选中的块索引
  * @return WearLevelingStatus_t 选择结果
  */
 WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t id, uint32_t required_size, uint32_t* selected_block);
+
+/**
+ * @brief 选择最适合写入的地址（基于磨损均衡算法）
+ * @param[in] required_size 需要的空间大小
+ * @param[out] selected_block 输出参数，选中的块索引
+ * @return WearLevelingStatus_t 选择结果
+ */
+WearLevelingStatus_t WearLeveling_SelectAddr(uint8_t id, uint32_t required_size, uint32_t* addr);
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**

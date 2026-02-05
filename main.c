@@ -49,6 +49,9 @@ FLASH_Status FlashOps1_Write(uint32_t addr, const void* data, uint32_t size, voi
     uint32_t remaining = size;
     uint32_t offset = 0;
 
+    //因为是简易读写函数，并没有存储实体，所以将传入地址强制合法化了
+    addr %= 0x10000;
+
     while (remaining > 0) {
         uint32_t sector = (addr + offset) / SECTOR_SIZE;
         uint32_t sector_offset = (addr + offset) % SECTOR_SIZE;
@@ -70,6 +73,9 @@ FLASH_Status FlashOps1_Read(uint32_t addr, void* buffer, uint32_t size, void* us
     uint32_t remaining = size;
     uint32_t offset = 0;
     
+    //因为是简易读写函数，并没有存储实体，所以将传入地址强制合法化了
+    addr %= 0x10000;
+
     while (remaining > 0) {
         uint32_t sector = (addr + offset) / SECTOR_SIZE;
         uint32_t sector_offset = (addr + offset) % SECTOR_SIZE;
@@ -191,7 +197,7 @@ void FlashOps2_LogOutput(uint8_t level, const char* message, void* user_data) {
 
 #if defined(BOOT_MODE_ARG)
 /* 存储器分区表数组 */
-PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  { 
+PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] = {
     /* 存储器1 */
     {
         .header = {
@@ -203,7 +209,7 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
             .sector_size = 4096,        // FLASH扇区大小
             .storage_type = 0,          // FLASH类型
             .device_id = 0,             // 对应 FlashEx_Operations_t.ID
-            .crc = 0                    // 待计算
+            .crc = 0x190a                    // 待计算
         },
         .entries = {
             {
@@ -213,7 +219,8 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
                 .start_addr = 0x08000000,
                 .size = 0x00010000,
                 .data_checksum_type = CHECKSUM_TYPE_CRC32,    // Bootloader数据使用强校验
-                .data_checksum_range = 0x00010000
+                .data_checksum_range = 0x00010000,
+                .crc = 0x0333
             },
             {
                 .name = "Application",
@@ -222,7 +229,8 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
                 .start_addr = 0x08010000,
                 .size = 0x000F0000,
                 .data_checksum_type = CHECKSUM_TYPE_CRC16,    // Application数据使用中等校验
-                .data_checksum_range = 0x00010000
+                .data_checksum_range = 0x00010000,
+                .crc = 0x320e
             }
         }
     },
@@ -237,7 +245,7 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
             .sector_size = 4096,        // EEPROM扇区大小（如果有的话）
             .storage_type = 1,          // EEPROM类型
             .device_id = 1,             // 对应 FlashEx_Operations_t.ID
-            .crc = 0                    // 待计算
+            .crc = 0xde0d                    // 待计算
         },
         .entries = {
             {
@@ -247,7 +255,8 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
                 .start_addr = 0x08100000,
                 .size = 0x00010000,
                 .data_checksum_type = CHECKSUM_TYPE_CRC16,    // Parameters数据使用CRC16校验
-                .data_checksum_range = 0x00010000
+                .data_checksum_range = 0x00010000,
+                .crc = 0x87f6
             },
             {
                 .name = "Backup",
@@ -256,7 +265,8 @@ PartitionTable_t g_partition_tables[PARAMETER_NVRAM_COUNT] =  {
                 .start_addr = 0x08200000,
                 .size = 0x00020000,
                 .data_checksum_type = CHECKSUM_TYPE_NONE,     // Backup分区数据不进行校验
-                .data_checksum_range = 0x00010000
+                .data_checksum_range = 0x00010000,
+                .crc = 0
             }
         }
     }
@@ -302,8 +312,8 @@ void main(void) {
             .erase_counts = 10,
             .ID = 0,
             .max_erase_count = 100,
-            .start_address = 0x08400000,
-            .total_blocks = 20
+            .start_address = 0x08004000,
+            .total_blocks = 3
         },
         //磨损方案二
         {
@@ -348,6 +358,14 @@ void main(void) {
 
     //初始化磨损方案
     WearLeveling_Init(wearleveling_config);
+
+    for (uint8_t i = 0; i < 100; i++) {
+        uint32_t addr;
+        WearLeveling_SelectBlock(0, sizeof(write_data), &addr);
+        addr = WearLeveling_GetBlockAddress(0, addr);
+        FlashCN_EraseData(0, addr, 4096);  // 擦除一个扇区
+        FlashCN_WriteData(0, addr, write_data, 100);
+    }
  }
 #elif defined(BOOT_MODE_RECOVERY)
 

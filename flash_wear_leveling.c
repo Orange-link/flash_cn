@@ -41,6 +41,13 @@ static bool g_wear_leveling_initialized[WEAR_LEVELING_COUNT] = {false};
 static uint32_t g_current_block_index[WEAR_LEVELING_COUNT] = {0};
 #endif
 
+#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
+/**
+ * @brief 块信息指针数组，全面管理模式下动态分配，记录每块的擦除次数、访问时间和坏块标志
+ */
+static WearLevelingBlockInfo_t* g_wear_leveling_blocks[WEAR_LEVELING_COUNT] = {NULL};
+#endif
+
 /* ============================================================================
  * 静态函数声明
  * ============================================================================ */
@@ -133,6 +140,14 @@ WearLevelingStatus_t WearLeveling_Init(const WearLevelingConfig_t* config)
     memcpy(&g_wear_leveling_configs[config->ID], config, sizeof(WearLevelingConfig_t));
 
     g_wear_leveling_initialized[config->ID] = true;
+
+#if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
+    // 若配置了持久化地址，尝试从 flash 恢复历史磨损数据；首次上电无有效数据时忽略失败
+    if (config->state_addr != 0) {
+        WearLeveling_LoadState(config->ID, config->state_addr);
+    }
+#endif
+
     return WEAR_LEVELING_SUCCESS;
 }
 
@@ -207,7 +222,23 @@ WearLevelingStatus_t WearLeveling_SelectBlock(uint8_t id, uint32_t required_size
  */
 WearLevelingStatus_t WearLeveling_SelectAddr(uint8_t id, uint32_t required_size, uint32_t* addr)
 {
+    // 输出参数校验
+    if (addr == NULL) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
 
+    // 复用 SelectBlock 完成块选择（含 id 合法性、初始化状态、分配策略等完整校验）
+    uint32_t selected_block = 0;
+    WearLevelingStatus_t status = WearLeveling_SelectBlock(id, required_size, &selected_block);
+    if (status != WEAR_LEVELING_SUCCESS) {
+        return status;
+    }
+
+    // 将块序号换算为实际物理地址：起始地址 + 块序号 × 块大小
+    *addr = g_wear_leveling_configs[id].start_address +
+            selected_block * g_wear_leveling_configs[id].block_size;
+
+    return WEAR_LEVELING_SUCCESS;
 }
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
 /**
@@ -233,7 +264,12 @@ WearLevelingStatus_t WearLeveling_UpdateEraseCount(uint8_t device_id, uint32_t b
     }
 
     g_wear_leveling_blocks[device_id][block_index].erase_count++;
-    g_wear_leveling_blocks[device_id][block_index].last_access = 0;
+
+    // 记录当前时间戳，防止重启后丢失访问时序信息
+    const FlashEx_Operations_t* ops = FlashEx_GetDeviceOperations(
+        g_wear_leveling_configs[device_id].flash_device_id);
+    g_wear_leveling_blocks[device_id][block_index].last_access =
+        (ops != NULL && ops->GetTick != NULL) ? ops->GetTick() : 0;
 
     return WEAR_LEVELING_SUCCESS;
 }
@@ -360,6 +396,7 @@ WearLevelingStatus_t WearLeveling_SaveState(uint8_t device_id, uint32_t storage_
         return WEAR_LEVELING_ERROR_NOT_INITIALIZED;
     }
 
+    // 将内存中的磨损状态打包到缓冲区
     uint32_t state_size = WearLeveling_CalculateStateSize(device_id);
     uint8_t* buffer = (uint8_t*)malloc(state_size);
     if (buffer == NULL) {
@@ -371,7 +408,9 @@ WearLevelingStatus_t WearLeveling_SaveState(uint8_t device_id, uint32_t storage_
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    FLASH_Status flash_status = FlashEx_WriteDevice(device_id, storage_addr, buffer, state_size);
+    // 写入对应的 flash 设备（通过 flash_device_id 而非方案ID）
+    FLASH_Status flash_status = FlashEx_WriteDevice(
+        g_wear_leveling_configs[device_id].flash_device_id, storage_addr, buffer, state_size);
     free(buffer);
 
     if (flash_status != FLASH_COMPLETE) {
@@ -394,27 +433,31 @@ WearLevelingStatus_t WearLeveling_LoadState(uint8_t device_id, uint32_t storage_
         return WEAR_LEVELING_ERROR_NOT_INITIALIZED;
     }
 
-    // 读取状态头
+    // 获取对应的 flash 设备ID
+    uint8_t flash_id = g_wear_leveling_configs[device_id].flash_device_id;
+
+    // 先读取状态头，校验魔术数、版本及块数是否与当前配置匹配
     WearLevelingStateHeader_t header;
-    FLASH_Status flash_status = FlashEx_ReadDevice(device_id, storage_addr, (uint8_t*)&header, sizeof(header));
+    FLASH_Status flash_status = FlashEx_ReadDevice(flash_id, storage_addr, (uint8_t*)&header, sizeof(header));
     if (flash_status != FLASH_COMPLETE) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
-    // 验证魔术数和版本
+    // 验证魔术数、版本和块数，任一不符则视为无效或不兼容的历史数据
     if (header.magic != WEAR_LEVELING_STATE_MAGIC ||
         header.version != WEAR_LEVELING_STATE_VERSION ||
         header.total_blocks != g_wear_leveling_configs[device_id].total_blocks) {
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
     }
 
+    // 读取完整状态数据并解包到内存块信息数组
     uint32_t state_size = WearLeveling_CalculateStateSize(device_id);
     uint8_t* buffer = (uint8_t*)malloc(state_size);
     if (buffer == NULL) {
         return WEAR_LEVELING_ERROR_OUT_OF_MEMORY;
     }
 
-    flash_status = FlashEx_ReadDevice(device_id, storage_addr, buffer, state_size);
+    flash_status = FlashEx_ReadDevice(flash_id, storage_addr, buffer, state_size);
     if (flash_status != FLASH_COMPLETE) {
         free(buffer);
         return WEAR_LEVELING_ERROR_INVALID_PARAM;
@@ -426,6 +469,87 @@ WearLevelingStatus_t WearLeveling_LoadState(uint8_t device_id, uint32_t storage_
     }
 
     free(buffer);
+    return WEAR_LEVELING_SUCCESS;
+}
+
+/**
+ * @brief 全面管理模式：自动选块、擦除并写入数据
+ */
+WearLevelingStatus_t WearLeveling_Write(uint8_t id, const void* data, uint32_t size)
+{
+    // 参数校验
+    if (id >= WEAR_LEVELING_COUNT || data == NULL || size == 0) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+    if (!g_wear_leveling_initialized[id]) {
+        return WEAR_LEVELING_ERROR_NOT_INITIALIZED;
+    }
+
+    // 计算所需块数，找到磨损最低的可用块起始序号
+    uint32_t required_blocks = (size + g_wear_leveling_configs[id].block_size - 1) /
+                               g_wear_leveling_configs[id].block_size;
+    uint32_t block_index = WearLeveling_FindLeastWornBlock(id, required_blocks);
+    if (block_index == 0xFFFFFFFFU) {
+        return WEAR_LEVELING_ERROR_BLOCK_NOT_FOUND;
+    }
+
+    // 计算目标物理地址和擦除范围
+    uint8_t  flash_id   = g_wear_leveling_configs[id].flash_device_id;
+    uint32_t write_addr = g_wear_leveling_configs[id].start_address +
+                          block_index * g_wear_leveling_configs[id].block_size;
+    uint32_t erase_size = required_blocks * g_wear_leveling_configs[id].block_size;
+
+    // 擦除目标块区域
+    FLASH_Status fst = FlashEx_EraseDevice(flash_id, write_addr, erase_size);
+    if (fst != FLASH_COMPLETE) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+
+    // 写入数据
+    fst = FlashEx_WriteDevice(flash_id, write_addr, data, size);
+    if (fst != FLASH_COMPLETE) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+
+    // 逐块更新擦除计数与时间戳
+    for (uint32_t i = 0; i < required_blocks; i++) {
+        WearLeveling_UpdateEraseCount(id, block_index + i);
+    }
+
+    // 若配置了持久化地址，写入完成后自动保存状态，防止重启丢失磨损记录
+    if (g_wear_leveling_configs[id].state_addr != 0) {
+        WearLeveling_SaveState(id, g_wear_leveling_configs[id].state_addr);
+    }
+
+    return WEAR_LEVELING_SUCCESS;
+}
+
+/**
+ * @brief 全面管理模式：从指定块读取数据
+ */
+WearLevelingStatus_t WearLeveling_Read(uint8_t id, uint32_t block_index, void* buffer, uint32_t size)
+{
+    // 参数校验
+    if (id >= WEAR_LEVELING_COUNT || buffer == NULL || size == 0) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+    if (!g_wear_leveling_initialized[id]) {
+        return WEAR_LEVELING_ERROR_NOT_INITIALIZED;
+    }
+    if (block_index >= g_wear_leveling_configs[id].total_blocks) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+
+    // 计算块起始地址并读取
+    uint8_t  flash_id  = g_wear_leveling_configs[id].flash_device_id;
+    uint32_t read_addr = g_wear_leveling_configs[id].start_address +
+                         block_index * g_wear_leveling_configs[id].block_size;
+
+    FLASH_Status fst = FlashEx_ReadDevice(flash_id, read_addr, buffer, size);
+    if (fst != FLASH_COMPLETE) {
+        return WEAR_LEVELING_ERROR_INVALID_PARAM;
+    }
+
     return WEAR_LEVELING_SUCCESS;
 }
 #endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */

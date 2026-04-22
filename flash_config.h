@@ -95,4 +95,29 @@
  * 性能优化配置
  * ============================================================================ */
 
-#endif /* FLASH_CONFIG_H */ 
+/*********************************************************************
+ * 键值存储（KVStore）模块配置
+ **********************************************************************/
+/* 启用键值存储功能
+ * 键值存储基于哈希表对存储块内的数据进行 key-value 管理
+ * 启用后会增加 RAM 使用（哈希表索引）和少量计算开销
+ */
+#define ENABLE_KVSTORE
+
+/* 键值存储管理模式
+ * KVSTORE_MODE_MANUAL: 手动模式，只根据哈希表计算 key 对应的存储偏移地址，
+ *                      由用户自行调用读写函数
+ * KVSTORE_MODE_AUTO:   自动模式，库内部使用已注册的 FlashEx 读写函数完成
+ *                      存储块内的数据读写，用户只需传入 key 和数据
+ */
+#ifdef ENABLE_KVSTORE
+#define KVSTORE_MODE_MANUAL    (1U)   /* 手动模式 */
+#define KVSTORE_MODE_AUTO      (2U)   /* 自动模式 */
+
+/* 默认使用手动模式 */
+#ifndef KVSTORE_MODE
+#define KVSTORE_MODE           KVSTORE_MODE_MANUAL
+#endif
+#endif /* ENABLE_KVSTORE */
+
+#endif /* FLASH_CONFIG_H */

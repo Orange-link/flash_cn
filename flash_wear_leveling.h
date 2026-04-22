@@ -55,11 +55,13 @@ typedef struct {
  */
 typedef struct {
     uint8_t ID;                /**< 方案ID号 */
+    uint8_t flash_device_id;   /**< 对应的Flash设备ID（与FlashEx_Operations_t.ID对应，全面管理模式必填） */
     uint32_t block_size;        /**< 块大小 */
     uint32_t total_blocks;      /**< 总块数 */
     uint32_t start_address;     /**< 起始地址 */
     uint32_t max_erase_count;   /**< 单块允许的最大擦除次数（0 表示不限制）,在轻量化管理下，该参数无意义 */
-    uint32_t* erase_counts;  // 指向存储擦除次数的数组
+    uint32_t state_addr;        /**< 磨损状态持久化地址（0表示不自动保存；仅全面管理模式有效） */
+    uint32_t* erase_counts;     /**< 指向外部擦除次数数组（轻量化模式可选） */
 } WearLevelingConfig_t;
 
 #if WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL
@@ -182,6 +184,25 @@ WearLevelingStatus_t WearLeveling_SaveState(uint8_t device_id, uint32_t storage_
  * @return WearLevelingStatus_t 加载结果
  */
 WearLevelingStatus_t WearLeveling_LoadState(uint8_t device_id, uint32_t storage_addr);
+
+/**
+ * @brief 全面管理模式：自动选块、擦除并写入数据，写后更新磨损计数并自动持久化状态
+ * @param[in] id       磨损均衡方案ID
+ * @param[in] data     待写入数据指针
+ * @param[in] size     数据大小（字节）
+ * @return WearLevelingStatus_t 操作结果
+ */
+WearLevelingStatus_t WearLeveling_Write(uint8_t id, const void* data, uint32_t size);
+
+/**
+ * @brief 全面管理模式：从指定块读取数据
+ * @param[in]  id          磨损均衡方案ID
+ * @param[in]  block_index 块索引
+ * @param[out] buffer      接收缓冲区
+ * @param[in]  size        读取大小（字节）
+ * @return WearLevelingStatus_t 操作结果
+ */
+WearLevelingStatus_t WearLeveling_Read(uint8_t id, uint32_t block_index, void* buffer, uint32_t size);
 #endif /* WEAR_LEVELING_LEVEL >= WEAR_LEVELING_LEVEL_FULL */
 
 /**
